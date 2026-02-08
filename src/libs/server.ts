@@ -1,12 +1,11 @@
-import express, { NextFunction, Request, Response } from 'express';
-import { urlencoded, json } from 'body-parser';
-import cookieParser from 'cookie-parser';
-import pinoHTTP from 'pino-http';
-import cors from 'cors';
-import morgan from 'morgan';
+import Fastify, { FastifyError } from 'fastify';
+import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
+import formBody from '@fastify/formbody';
+import helmet from '@fastify/helmet';
 import { logger } from '../libs';
 import { API_ROUTES, API_VERSION, HTTP_STATUS_CODE } from '../helpers';
-//import { generalRoute, authRoute } from '../routes';
+//import { generalRoutes, authRoutes, productsRoutes, ordersRoutes, cartRoutes } from '../routes';
 
 const { PORT, NODE_ENV } = process.env;
 
@@ -14,84 +13,54 @@ const corsOptions = {
   credentials: true,
   origin: ['http://localhost:3000', 'http://localhost:5173', 'http://localhost:5174'],
   methods: ['GET', 'POST', 'DELETE', 'PUT'],
+  exposedHeaders: ['Content-Disposition'],
 };
 
-const server = () => {
-  const app = express();
+const server = async () => {
+  const app = Fastify({
+    trustProxy: true,
+    logger: { level: NODE_ENV === 'development' ? 'info' : 'warn' },
+  });
 
-  app.disable('x-powered-by');
-  app.enable('trust proxy');
+  // Security headers
+  app.register(helmet);
 
-  if (NODE_ENV === 'development') {
-    app.use(morgan('combined'));
-  } else {
-    app.use(
-      pinoHTTP({
-        logger,
-        customLogLevel: function (_req, res, err) {
-          if (res.statusCode === HTTP_STATUS_CODE.UNAUTHORIZED) return 'warn';
-          if (res.statusCode === HTTP_STATUS_CODE.NOT_FOUND) return 'error';
-          if (res.statusCode >= HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR || err) return 'error';
-          if (res.statusCode >= 300 && res.statusCode < 400) return 'silent';
-          return 'info';
-        },
-        customSuccessMessage: function (req, res) {
-          if (res.statusCode === HTTP_STATUS_CODE.NOT_FOUND) {
-            return `${req.method} ${req.url} ${res.statusCode} resource not found`;
-          }
-          return `${req.method} ${req.url} ${res.statusCode} completed`;
-        },
-      }),
-    );
-  }
+  // Core plugins
+  app.register(cors, corsOptions);
+  app.register(cookie, {
+    parseOptions: {},
+  });
+  app.register(formBody);
 
-  app.use(cors(corsOptions));
-  app.use(urlencoded({ extended: true }));
-  app.use(json({ limit: '1mb' }));
-  app.use(cookieParser());
+  // Root route
+  app.get('/', async (_req, reply) => {
+    return reply.status(HTTP_STATUS_CODE.OK).send('OK');
+  });
 
-  app.all('/', (req, res): any => res.sendStatus(HTTP_STATUS_CODE.OK));
+  // Routes with prefix
+  //app.register(generalRoutes, { prefix: `${API_VERSION.V1}${API_ROUTES.GENERAL}` });
 
-  /*app.use(`${API_VERSION.V1}${API_ROUTES.GENERAL}`, generalRoute);
-  app.use(`${API_VERSION.V1}${API_ROUTES.AUTH}`, authRoute); */
-
-  /* 
-  ! Eğer ki bir URL backend'de yoksa otomatik olarak 404 Not Found hatası yaratıp onu yönetim sistemine iletir.
-  app.all('*', (req: Request, _res: Response, next: NextFunction) => {
-    const err = new Error(`Route ${req.originalUrl} not found`) as any;
-    err.statusCode = HTTP_STATUS_CODE.NOT_FOUND;
-    next(err);
-  }); */
-
-  // Global Error Handler
-
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    logger.error(err);
-    let _err = {
-      statusCode: HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR,
-      message: 'Some Server Error :)',
-    };
-
-    if (typeof err === 'string') {
-      _err.message = err;
-    } else {
-      _err.statusCode = err.statusCode ?? HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR;
-      _err.message = _err.statusCode === HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR ? 'Some Server Error :)' : err.message;
-    }
-
-    logger.error(`[EXPRESS ERROR] ${_err.statusCode} ${_err.message}`);
-
-    res.status(_err.statusCode).json({
-      message: _err.message,
+  // 404 handler
+  app.setNotFoundHandler((_req, reply) => {
+    reply.status(HTTP_STATUS_CODE.NOT_FOUND).send({
+      message: 'Route not found',
     });
   });
 
-  return new Promise((resolve) => {
-    app.listen(PORT, () => {
-      logger.info(`[EXPRESS APP]\tSuccessfully opened on port ${PORT}`);
-      resolve(null);
-    });
+  // Global error handler
+  app.setErrorHandler((error: FastifyError, _req, reply) => {
+    logger.error(error);
+
+    const statusCode = error.statusCode ?? HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR;
+    const message = statusCode === HTTP_STATUS_CODE.INTERNAL_SERVER_ERROR ? 'Some Server Error :)' : error.message;
+
+    reply.status(statusCode).send({ message });
   });
+
+  await app.listen({ port: parseInt(PORT || '8080', 10), host: '0.0.0.0' });
+  logger.info(`[FASTIFY APP] Server listening on port ${PORT}`);
+
+  return app;
 };
 
 export { server };

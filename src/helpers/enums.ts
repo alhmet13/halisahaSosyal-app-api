@@ -1,6 +1,9 @@
 const enum API_ROUTES {
   GENERAL = '',
   AUTH = '/auth',
+  PRODUCTS = '/products',
+  ORDERS = '/orders',
+  CART = '/cart',
 }
 
 const enum API_VERSION {
@@ -18,9 +21,4 @@ const enum HTTP_STATUS_CODE {
   INTERNAL_SERVER_ERROR = 500,
 }
 
-const enum HASH_PREFIX {
-  USER_SESSION = 'edu:session',
-  VERIFY_PROCESS = 'edu:verify',
-}
-
-export { API_ROUTES, API_VERSION, HTTP_STATUS_CODE, HASH_PREFIX };
+export { API_ROUTES, API_VERSION, HTTP_STATUS_CODE };

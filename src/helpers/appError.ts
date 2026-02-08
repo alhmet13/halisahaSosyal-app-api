@@ -7,10 +7,7 @@ declare global {
 export class AppError extends Error {
   isOperational: boolean;
 
-  constructor(
-    public message: string,
-    public statusCode: number = 500,
-  ) {
+  constructor(public message: string, public statusCode: number = 500) {
     super(message);
     this.isOperational = true;
 
